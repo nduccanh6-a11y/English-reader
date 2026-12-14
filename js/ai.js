@@ -1,12 +1,20 @@
 // Trợ lý AI sử dụng Google Gemini API (gọi trực tiếp từ trình duyệt bằng API key của người dùng).
 const KEY_STORAGE = 'er.geminiApiKey';
 const MODEL_STORAGE = 'er.geminiModel';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const DEPRECATED_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite']);
 
 export function getGeminiKey() { return localStorage.getItem(KEY_STORAGE) || ''; }
 export function setGeminiKey(k) { k?.trim() ? localStorage.setItem(KEY_STORAGE, k.trim()) : localStorage.removeItem(KEY_STORAGE); }
 
-export function getGeminiModel() { return localStorage.getItem(MODEL_STORAGE) || DEFAULT_MODEL; }
+export function getGeminiModel() {
+  const m = localStorage.getItem(MODEL_STORAGE);
+  if (!m || DEPRECATED_MODELS.has(m)) {
+    if (m) localStorage.setItem(MODEL_STORAGE, DEFAULT_MODEL);
+    return DEFAULT_MODEL;
+  }
+  return m;
+}
 export function setGeminiModel(m) { m ? localStorage.setItem(MODEL_STORAGE, m) : localStorage.removeItem(MODEL_STORAGE); }
 
 async function callGemini(prompt, { temperature = 0.4, maxTokens = 1200 } = {}) {
