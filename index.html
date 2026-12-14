@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f5d50">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="English Reader">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>English Reader – Đọc sách tiếng Anh</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- ===== Thanh điều hướng chính (Thư viện / Từ vựng / Sổ tay / Ôn tập) ===== -->
+  <div id="main-shell">
+    <nav class="top-nav">
+      <div class="top-nav-inner">
+        <span class="brand">📚 English Reader</span>
+        <div class="tabs">
+          <button class="tab active" data-tab="home">Thư viện</button>
+          <button class="tab" data-tab="vocab">Từ vựng <span id="tab-vocab-count" class="pill">0</span></button>
+          <button class="tab" data-tab="notebook">Sổ tay <span id="tab-hl-count" class="pill">0</span></button>
+          <button class="tab" data-tab="review">Ôn tập <span id="tab-due-count" class="pill due" hidden>0</span></button>
+        </div>
+        <button id="btn-settings-main" class="icon-btn" title="Cài đặt hiển thị, dịch & AI">⚙</button>
+      </div>
+    </nav>
+
+    <!-- ===== Tab: Thư viện ===== -->
+    <section id="home" class="screen container">
+      <header class="home-head">
+        <div id="offline-banner" class="offline-banner" hidden>✈ Đang ngoại tuyến — sách, từ điển offline, highlight & sổ tay vẫn hoạt động bình thường.</div>
+        <p class="sub">Chạm vào từ để tra tức thì; bôi đen để dịch, highlight 4 màu, ghi chú và nhờ AI giải thích.</p>
+        <div id="dict-status" class="dict-status">
+          <span id="dict-text">Đang tải từ điển…</span>
+          <div class="bar"><div id="dict-bar"></div></div>
+        </div>
+      </header>
+
+      <div class="stats-grid">
+        <div class="stat"><div id="stat-learning" class="stat-val">0</div><div class="stat-lbl">Từ đang học</div></div>
+        <div class="stat"><div id="stat-known" class="stat-val">0</div><div class="stat-lbl">Từ đã thuộc</div></div>
+        <div class="stat clickable" id="stat-due-card" title="Bấm để ôn tập ngay"><div id="stat-due" class="stat-val accent">0</div><div class="stat-lbl">Cần ôn hôm nay</div></div>
+        <div class="stat clickable" id="stat-hl-card" title="Mở Sổ tay ý hay"><div id="stat-hl" class="stat-val">0</div><div class="stat-lbl">Đoạn đã ghi nhớ</div></div>
+        <div class="stat"><div id="stat-time" class="stat-val">0 phút</div><div class="stat-lbl">Thời gian đọc</div></div>
+      </div>
+
+      <div class="home-actions">
+        <label class="btn primary big">
+          📖 Mở sách EPUB
+          <input id="file-epub" type="file" accept=".epub,application/epub+zip" hidden>
+        </label>
+        <button id="btn-paste" class="btn big">📋 Dán văn bản</button>
+        <button id="btn-backup" class="btn">💾 Sao lưu</button>
+        <label class="btn">
+          📥 Khôi phục
+          <input id="file-restore" type="file" accept=".json,application/json" hidden>
+        </label>
+        <button id="btn-install" class="btn" hidden>📲 Cài như App</button>
+      </div>
+
+      <h2 class="section-title">Sách của tôi</h2>
+      <div id="library" class="library"></div>
+      <p id="library-empty" class="empty">Chưa có sách nào. Hãy mở một file EPUB hoặc dán đoạn văn bản tiếng Anh.</p>
+    </section>
+
+    <!-- ===== Tab: Từ vựng ===== -->
+    <section id="vocab-screen" class="screen container" hidden>
+      <div class="vocab-toolbar">
+        <input id="vocab-search" type="search" placeholder="Tìm từ, nghĩa, câu ví dụ…">
+        <select id="vocab-filter">
+          <option value="all">Tất cả trạng thái</option>
+          <option value="learning">Đang học</option>
+          <option value="due">Cần ôn hôm nay</option>
+          <option value="known">Đã thuộc</option>
+        </select>
+        <span id="vocab-count" class="muted-text">0 từ</span>
+        <button id="btn-export-csv" class="btn">⬇ Xuất CSV (Anki/Excel)</button>
+        <button id="btn-go-review" class="btn primary">🧠 Ôn thẻ</button>
+      </div>
+      <div id="vocab-list" class="vocab-list"></div>
+      <p id="vocab-empty" class="empty">Chưa có từ nào khớp bộ lọc.</p>
+    </section>
+
+    <!-- ===== Tab: Sổ tay (Highlight, Ý cốt lõi, #tag, Xuất MD/TXT) ===== -->
+    <section id="notebook-screen" class="screen container" hidden>
+      <div class="vocab-toolbar">
+        <input id="nb-search" type="search" placeholder="Tìm đoạn trích, ghi chú, #tag…">
+        <select id="nb-book">
+          <option value="all">Tất cả sách</option>
+        </select>
+        <select id="nb-color">
+          <option value="all">Tất cả màu</option>
+          <option value="yellow">🟡 Ý hay</option>
+          <option value="blue">🔵 Dẫn chứng / Ví dụ</option>
+          <option value="green">🟢 Áp dụng</option>
+          <option value="pink">🩷 Cần suy ngẫm</option>
+        </select>
+        <span id="nb-count" class="muted-text">0 đoạn đánh dấu</span>
+        <button id="btn-export-md" class="btn">⬇ Markdown (.md)</button>
+        <button id="btn-export-txt" class="btn">⬇ TXT</button>
+      </div>
+      <div id="nb-tags" class="tag-bar" hidden></div>
+      <div id="nb-summary" class="nb-summary" hidden></div>
+      <div id="nb-list" class="vocab-list"></div>
+      <p id="nb-empty" class="empty">Chưa có highlight hay ghi chú nào. Khi đọc sách, hãy bôi đen đoạn hay để đánh dấu hoặc mở nút 📝 để viết sổ tay.</p>
+    </section>
+
+    <!-- ===== Tab: Ôn tập (Thẻ từ vựng SM-2 & Nhắc lại ý hay hôm nay) ===== -->
+    <section id="review-screen" class="screen container" hidden>
+      <div class="subtabs">
+        <button class="subtab active" data-sub="vocab">🧠 Thẻ từ vựng (SM-2)</button>
+        <button class="subtab" data-sub="ideas">💡 Nhắc lại ý hay hôm nay</button>
+      </div>
+      <div id="review-box" class="review-box"></div>
+      <div id="ideas-box" class="review-box" hidden></div>
+    </section>
+  </div>
+
+  <!-- ===== Màn hình đọc ===== -->
+  <section id="reader-screen" class="screen" hidden>
+    <header class="reader-bar">
+      <button id="btn-back" class="icon-btn" title="Về thư viện">←</button>
+      <select id="chapter-select" title="Mục lục"></select>
+      <button id="btn-gloss" class="icon-btn" title="Bật/tắt nghĩa nhỏ trên từ đã lưu">Aᵛ</button>
+      <button id="btn-drawer" class="icon-btn" title="Mở Sổ tay, Ý cốt lõi & AI nhắc lại">📝</button>
+      <button id="btn-settings-reader" class="icon-btn" title="Cỡ chữ, font, giao diện & AI">Aa</button>
+    </header>
+
+    <article id="reader" class="reader" lang="en"></article>
+
+    <!-- Ô gợi nhắc tóm tắt cuối chương -->
+    <section id="chapter-reflect" class="chapter-reflect">
+      <div class="reflect-head">
+        <strong>💭 Dừng 30 giây: Chương này muốn nói điều gì?</strong>
+        <span id="reflect-saved" class="muted-text"></span>
+      </div>
+      <textarea id="reflect-input" rows="3" placeholder="Viết nhanh 2–3 câu tóm tắt bằng lời của bạn trước khi sang chương sau…"></textarea>
+      <div class="reflect-actions">
+        <button id="btn-reflect-ai" class="btn small">✨ AI gợi ý ý chính chương này</button>
+        <button id="btn-reflect-drawer" class="btn small">📝 Mở Sổ tay đầy đủ</button>
+      </div>
+      <div id="reflect-ai-out" class="ai-box" hidden></div>
+    </section>
+
+    <nav class="chapter-nav">
+      <button id="btn-prev" class="btn">← Chương trước</button>
+      <span id="chapter-pos"></span>
+      <button id="btn-next" class="btn">Chương sau →</button>
+    </nav>
+  </section>
+
+  <!-- ===== Ngăn kéo Sổ tay trượt bên phải ===== -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="note-drawer" class="drawer" hidden>
+    <header class="drawer-head">
+      <strong>📝 Sổ tay sách</strong>
+      <div class="drawer-head-actions">
+        <button id="btn-drawer-export" class="btn small" title="Xuất sổ tay cuốn sách này sang Markdown">⬇ .md</button>
+        <button id="btn-drawer-close" class="icon-btn" title="Đóng">✕</button>
+      </div>
+    </header>
+
+    <div class="drawer-body">
+      <!-- Nhắc lại mạch sách không spoiler -->
+      <div class="drawer-sec">
+        <button id="btn-ai-catchup" class="btn primary full">🔄 Nhắc lại đến đây (không spoiler)</button>
+        <small class="muted-text">AI chỉ đọc từ đầu sách tính đến đúng đoạn bạn đang dừng, tuyệt đối không lộ phần sau.</small>
+        <div id="catchup-out" class="ai-box" hidden></div>
+      </div>
+
+      <!-- 3-5 Ý cốt lõi của cả sách -->
+      <div class="drawer-sec">
+        <div class="drawer-label">
+          <span>⭐ 3–5 Ý cốt lõi của cả sách</span>
+          <span id="drawer-core-saved" class="muted-text"></span>
+        </div>
+        <textarea id="drawer-core-ideas" rows="4" placeholder="Ghi lại những thông điệp quan trọng nhất mà cuốn sách truyền đạt…"></textarea>
+      </div>
+
+      <!-- Tóm tắt chương hiện tại -->
+      <div class="drawer-sec">
+        <div class="drawer-label">
+          <span>📖 Tóm tắt chương đang đọc</span>
+          <button id="btn-drawer-ai-ch" class="btn small">✨ AI gợi ý</button>
+        </div>
+        <textarea id="drawer-ch-summary" rows="3" placeholder="Tóm tắt ngắn chương này bằng lời của bạn…"></textarea>
+        <div id="drawer-ai-ch-out" class="ai-box" hidden></div>
+      </div>
+
+      <!-- Danh sách Highlight trong chương -->
+      <div class="drawer-sec">
+        <div class="drawer-label">
+          <span>🖍 Highlight trong chương này</span>
+          <span id="drawer-hl-count" class="muted-text">0</span>
+        </div>
+        <div id="drawer-hl-list" class="drawer-hl-list"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===== Hộp dán văn bản ===== -->
+  <dialog id="paste-dialog">
+    <form method="dialog" class="dialog-form">
+      <h3>Dán văn bản tiếng Anh</h3>
+      <input id="paste-title" type="text" placeholder="Tiêu đề (không bắt buộc)">
+      <textarea id="paste-text" placeholder="Dán nội dung vào đây…"></textarea>
+      <div class="row">
+        <button value="cancel" class="btn">Huỷ</button>
+        <button id="paste-ok" value="ok" class="btn primary">Bắt đầu đọc</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== Hộp cài đặt ===== -->
+  <dialog id="settings-dialog">
+    <form method="dialog" class="dialog-form">
+      <h3>⚙ Cài đặt hiển thị, dịch & Trợ lý AI</h3>
+
+      <div class="field">
+        <label>Chế độ màu</label>
+        <div class="seg" id="set-theme">
+          <button type="button" class="btn" data-theme="light">☀ Sáng</button>
+          <button type="button" class="btn" data-theme="sepia">📜 Giấy cũ</button>
+          <button type="button" class="btn" data-theme="dark">🌙 Tối</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="set-font">Font chữ đọc sách</label>
+        <select id="set-font">
+          <option value="serif">Georgia (có chân – dễ đọc sách)</option>
+          <option value="book">Palatino (kiểu sách in)</option>
+          <option value="sans">Hệ thống (không chân – gọn)</option>
+          <option value="mono">Đơn cách (Monospace)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="set-size">Cỡ chữ: <strong id="set-size-val">20px</strong></label>
+        <input id="set-size" type="range" min="15" max="28" step="1" value="20">
+      </div>
+
+      <div class="field">
+        <label for="set-width">Độ rộng cột chữ: <strong id="set-width-val">720px</strong></label>
+        <input id="set-width" type="range" min="540" max="920" step="20" value="720">
+      </div>
+
+      <hr class="sep">
+
+      <div class="field">
+        <label for="set-gemini-key">✨ Google Gemini API key (miễn phí – dùng cho AI đọc sâu)</label>
+        <input id="set-gemini-key" type="password" placeholder="Nhập Gemini API key (AIza…)">
+        <small class="muted-text">Lấy key miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Key chỉ lưu trong trình duyệt của bạn.</small>
+      </div>
+
+      <div class="field">
+        <label for="set-gemini-model">Model Gemini</label>
+        <select id="set-gemini-model">
+          <option value="gemini-2.5-flash">Gemini 2.5 Flash (khuyên dùng – nhanh & thông minh)</option>
+          <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+          <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash Lite (nhẹ nhất)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="set-apikey">Google Cloud Translation API key (tuỳ chọn)</label>
+        <input id="set-apikey" type="password" placeholder="Để trống sẽ dùng cổng miễn phí + MyMemory">
+      </div>
+
+      <div class="row">
+        <button value="ok" class="btn primary">Đóng</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== Popup tra từ & highlight ===== -->
+  <div id="popup" class="popup" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="lib/jszip.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

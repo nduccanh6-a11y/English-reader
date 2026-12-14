@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#2f5d50"/>
+  <!-- Trang sách trái -->
+  <path d="M108 156c0-18 14-32 32-32h94c14 0 22 9 22 24v224c0-14-12-24-28-24h-88c-18 0-32-14-32-32V156z" fill="#fbfaf7"/>
+  <!-- Trang sách phải -->
+  <path d="M404 156c0-18-14-32-32-32h-94c-14 0-22 9-22 24v224c0-14 12-24 28-24h88c18 0 32-14 32-32V156z" fill="#f3efe4"/>
+  <!-- Gáy sách -->
+  <rect x="251" y="142" width="10" height="226" rx="5" fill="#2f5d50" opacity="0.25"/>
+  <!-- Dòng chữ trang trái -->
+  <rect x="138" y="176" width="84" height="14" rx="7" fill="#2f5d50" opacity="0.35"/>
+  <rect x="138" y="210" width="90" height="14" rx="7" fill="#e0b400"/>
+  <rect x="138" y="244" width="76" height="14" rx="7" fill="#2f5d50" opacity="0.35"/>
+  <rect x="138" y="278" width="88" height="14" rx="7" fill="#2f5d50" opacity="0.35"/>
+  <!-- Dây đánh dấu vàng -->
+  <path d="M322 124h42v124l-21-18-21 18V124z" fill="#e0b400"/>
+  <!-- Chữ A nhỏ trên trang phải -->
+  <text x="330" y="318" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="78" fill="#2f5d50">A</text>
+</svg>

@@ -1,0 +1,31 @@
+{
+  "name": "English Reader – Đọc sách tiếng Anh",
+  "short_name": "English Reader",
+  "description": "Đọc sách EPUB tiếng Anh không bị ngắt quãng: tra từ offline tức thì, dịch câu, highlight 4 màu, sổ tay ý cốt lõi, thẻ ghi nhớ SM-2 và trợ lý AI.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fbfaf7",
+  "theme_color": "#2f5d50",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
