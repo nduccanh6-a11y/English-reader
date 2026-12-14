@@ -25,7 +25,8 @@
           <button class="tab" data-tab="notebook">Sổ tay <span id="tab-hl-count" class="pill">0</span></button>
           <button class="tab" data-tab="review">Ôn tập <span id="tab-due-count" class="pill due" hidden>0</span></button>
         </div>
-        <button id="btn-settings-main" class="icon-btn" title="Cài đặt hiển thị, dịch & AI">⚙</button>
+        <button id="btn-sync-nav" class="icon-btn" title="Đồng bộ đám mây (GitHub)">☁️</button>
+        <button id="btn-settings-main" class="icon-btn" title="Cài đặt hiển thị, đồng bộ & AI">⚙</button>
       </div>
     </nav>
 
@@ -54,6 +55,7 @@
           <input id="file-epub" type="file" accept=".epub,application/epub+zip" hidden>
         </label>
         <button id="btn-paste" class="btn big">📋 Dán văn bản</button>
+        <button id="btn-sync-now" class="btn">☁️ Đồng bộ</button>
         <button id="btn-backup" class="btn">💾 Sao lưu</button>
         <label class="btn">
           📥 Khôi phục
@@ -269,6 +271,25 @@
       <div class="field">
         <label for="set-apikey">Google Cloud Translation API key (tuỳ chọn)</label>
         <input id="set-apikey" type="password" placeholder="Để trống sẽ dùng cổng miễn phí + MyMemory">
+      </div>
+
+      <hr class="sep">
+
+      <div class="field">
+        <label for="set-sync-repo">☁️ Đồng bộ đám mây (Kho GitHub riêng tư)</label>
+        <input id="set-sync-repo" type="text" placeholder="vd: nduccanh6-a11y/english-reader-data" autocomplete="off">
+        <small class="muted-text">Tạo 1 kho GitHub ở chế độ <strong>Private</strong> để lưu riêng dữ liệu đọc và file EPUB của bạn.</small>
+      </div>
+
+      <div class="field">
+        <label for="set-sync-token">GitHub Personal Access Token (quyền Contents: Read &amp; write)</label>
+        <input id="set-sync-token" type="password" placeholder="github_pat_…" autocomplete="off">
+        <label class="sync-check"><input id="set-sync-auto" type="checkbox" checked> Tự động đồng bộ ngầm khi có mạng</label>
+        <div class="sync-row">
+          <button id="btn-sync-test" type="button" class="btn small">🔌 Kiểm tra kết nối</button>
+          <button id="btn-sync-dialog-now" type="button" class="btn small primary">🔄 Đồng bộ ngay</button>
+        </div>
+        <small id="sync-dialog-status" class="muted-text">Chưa cấu hình đồng bộ. Token GitHub &amp; Gemini API key chỉ lưu trên máy này, không tải lên đám mây.</small>
       </div>
 
       <div class="row">
