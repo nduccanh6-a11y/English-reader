@@ -49,6 +49,7 @@ export async function setStatus(key, status) {
 export async function removeWord(key) {
   saved.delete(key);
   await db.del('words', key);
+  window.dispatchEvent(new CustomEvent('er:deleted', { detail: { kind: 'words', id: key } }));
   emit(key);
 }
 

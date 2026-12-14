@@ -15,6 +15,11 @@ import { NotebookView, DailyIdeasView, exportBookNotebook } from './notebook.js'
 import { Reader, splitText, formatAiText } from './reader.js';
 import { loadSettings, saveSettings, applySettings, loadStats, addReadingSeconds, formatDuration } from './settings.js';
 import { isDue } from './srs.js';
+import {
+  getSyncConfig, setSyncConfig, isSyncConfigured, onSyncStatus,
+  testGitHubConnection, syncNow, scheduleSync, hasPendingSync,
+  downloadBookFromCloud, recordDeletion,
+} from './sync.js';
 import { getApiKey, setApiKey } from './translate.js';
 import { VocabView, exportCsv } from './vocab.js';
 import { saved, loadWords, onWordsChange } from './words.js';
@@ -30,6 +35,7 @@ const els = {
   fileEpub: $('file-epub'), btnPaste: $('btn-paste'), pasteDialog: $('paste-dialog'),
   pasteTitle: $('paste-title'), pasteText: $('paste-text'),
   btnBackup: $('btn-backup'), fileRestore: $('file-restore'),
+  btnSyncNav: $('btn-sync-nav'), btnSyncNow: $('btn-sync-now'),
   btnInstall: $('btn-install'), offlineBanner: $('offline-banner'),
   chapterSelect: $('chapter-select'), btnBack: $('btn-back'), btnGloss: $('btn-gloss'), btnDrawer: $('btn-drawer'),
   btnPrev: $('btn-prev'), btnNext: $('btn-next'), chapterPos: $('chapter-pos'),
@@ -51,6 +57,8 @@ const els = {
   setSize: $('set-size'), setSizeVal: $('set-size-val'),
   setWidth: $('set-width'), setWidthVal: $('set-width-val'),
   setGeminiKey: $('set-gemini-key'), setGeminiModel: $('set-gemini-model'), setApikey: $('set-apikey'),
+  setSyncRepo: $('set-sync-repo'), setSyncToken: $('set-sync-token'), setSyncAuto: $('set-sync-auto'),
+  btnSyncTest: $('btn-sync-test'), btnSyncDialogNow: $('btn-sync-dialog-now'), syncDialogStatus: $('sync-dialog-status'),
   toast: $('toast'),
 };
 
@@ -161,10 +169,25 @@ function renderStats() {
   els.tabDueCount.hidden = due === 0;
 }
 
-onWordsChange(() => renderStats());
-onNotesChange(() => {
+async function refreshAfterSync() {
+  renderStats();
+  await renderLibrary();
+  if (currentTab === 'vocab') vocab.renderList();
+  if (currentTab === 'notebook') {
+    notebook.populateBooks(await db.all('books'));
+    notebook.render();
+  }
+  if (!els.readerScreen.hidden) renderDrawerHighlights();
+}
+
+onWordsChange((key) => {
+  renderStats();
+  if (key !== '*') scheduleSync(3500, refreshAfterSync);
+});
+onNotesChange((kind) => {
   renderStats();
   if (!els.readerScreen.hidden) renderDrawerHighlights();
+  if (kind !== 'all') scheduleSync(3500, refreshAfterSync);
 });
 
 // Đếm thời gian đọc
@@ -182,7 +205,14 @@ function flushReadTime() {
   if (readTick > 0) { addReadingSeconds(readTick); readTick = 0; }
 }
 window.addEventListener('beforeunload', flushReadTime);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushReadTime(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    flushReadTime();
+    if (hasPendingSync() && isSyncConfigured() && navigator.onLine) {
+      syncNow({ silent: true });
+    }
+  }
+});
 
 // ---------- Cài đặt ----------
 function openSettings() {
@@ -196,6 +226,10 @@ function openSettings() {
   els.setGeminiKey.value = getGeminiKey();
   els.setGeminiModel.value = getGeminiModel();
   els.setApikey.value = getApiKey();
+  const sc = getSyncConfig();
+  els.setSyncRepo.value = sc.repo;
+  els.setSyncToken.value = sc.token;
+  els.setSyncAuto.checked = sc.autoSync;
   els.settingsDialog.showModal();
 }
 
@@ -207,17 +241,20 @@ els.setTheme.addEventListener('click', (e) => {
   if (!btn) return;
   saveSettings({ theme: btn.dataset.theme });
   els.setTheme.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+  scheduleSync(4000, refreshAfterSync);
 });
-els.setFont.addEventListener('change', () => saveSettings({ font: els.setFont.value }));
+els.setFont.addEventListener('change', () => { saveSettings({ font: els.setFont.value }); scheduleSync(4000, refreshAfterSync); });
 els.setSize.addEventListener('input', () => {
   const size = Number(els.setSize.value);
   els.setSizeVal.textContent = size + 'px';
   saveSettings({ size });
+  scheduleSync(4000, refreshAfterSync);
 });
 els.setWidth.addEventListener('input', () => {
   const width = Number(els.setWidth.value);
   els.setWidthVal.textContent = width + 'px';
   saveSettings({ width });
+  scheduleSync(4000, refreshAfterSync);
 });
 els.setGeminiKey.addEventListener('change', () => {
   setGeminiKey(els.setGeminiKey.value);
@@ -230,6 +267,108 @@ els.setGeminiModel.addEventListener('change', () => {
 els.setApikey.addEventListener('change', () => {
   setApiKey(els.setApikey.value);
   toast(els.setApikey.value.trim() ? 'Đã lưu Google Translation API key' : 'Đã xoá API key dịch');
+});
+
+// ---------- Đồng bộ đám mây (GitHub Private Repo) ----------
+function saveSyncInputs() {
+  const cfg = setSyncConfig({
+    repo: els.setSyncRepo.value,
+    token: els.setSyncToken.value,
+    autoSync: els.setSyncAuto.checked,
+  });
+  els.setSyncRepo.value = cfg.repo;
+  return cfg;
+}
+
+els.setSyncRepo.addEventListener('change', saveSyncInputs);
+els.setSyncToken.addEventListener('change', saveSyncInputs);
+els.setSyncAuto.addEventListener('change', saveSyncInputs);
+
+function renderSyncUI(st) {
+  const configured = isSyncConfigured();
+  const timeStr = st.lastAt ? new Date(st.lastAt).toLocaleString('vi-VN') : '';
+  els.btnSyncNav.classList.toggle('syncing', st.state === 'syncing');
+  els.btnSyncNav.classList.toggle('sync-ok', configured && st.state === 'ok');
+  els.btnSyncNav.classList.toggle('sync-err', st.state === 'error');
+
+  if (!configured) {
+    els.btnSyncNav.textContent = '☁️';
+    els.btnSyncNav.title = 'Cài đặt đồng bộ đám mây (GitHub)';
+    els.btnSyncNow.textContent = '☁️ Đồng bộ';
+    els.syncDialogStatus.textContent = 'Chưa cấu hình đồng bộ. Token GitHub & Gemini API key chỉ lưu trên máy này, không tải lên đám mây.';
+    return;
+  }
+
+  if (st.state === 'syncing') {
+    els.btnSyncNav.textContent = '🔄';
+    els.btnSyncNav.title = st.message || 'Đang đồng bộ…';
+    els.btnSyncNow.textContent = '🔄 Đang đồng bộ…';
+    els.syncDialogStatus.textContent = st.message || 'Đang đồng bộ…';
+  } else if (st.state === 'error') {
+    els.btnSyncNav.textContent = '⚠';
+    els.btnSyncNav.title = 'Lỗi đồng bộ: ' + st.message;
+    els.btnSyncNow.textContent = '⚠ Thử đồng bộ lại';
+    els.syncDialogStatus.textContent = '⚠ ' + st.message;
+  } else if (st.state === 'warn') {
+    els.btnSyncNav.textContent = '☁️';
+    els.btnSyncNav.title = st.message;
+    els.btnSyncNow.textContent = '☁️ Đồng bộ';
+    els.syncDialogStatus.textContent = `⚠ ${st.message}${timeStr ? ` (lần cuối: ${timeStr})` : ''}`;
+  } else {
+    els.btnSyncNav.textContent = '☁️';
+    els.btnSyncNav.title = timeStr ? `Đã đồng bộ lúc ${timeStr} (bấm để đồng bộ ngay)` : 'Đồng bộ ngay';
+    els.btnSyncNow.textContent = '🔄 Đồng bộ';
+    els.syncDialogStatus.textContent = timeStr
+      ? `✓ Đã đồng bộ lần cuối lúc ${timeStr}. Token & Gemini key chỉ lưu cục bộ.`
+      : 'Đã cấu hình đồng bộ. Bấm "Đồng bộ ngay" để bắt đầu.';
+  }
+}
+onSyncStatus(renderSyncUI);
+
+async function triggerManualSync() {
+  if (!isSyncConfigured()) {
+    openSettings();
+    els.setSyncRepo.focus();
+    toast('Hãy nhập tên kho GitHub riêng tư và Token để bật đồng bộ', 3500);
+    return;
+  }
+  try {
+    const r = await syncNow({ silent: false, onDataUpdated: refreshAfterSync });
+    if (r?.warnings?.length) toast('⚠ ' + r.warnings[0], 5000);
+    else if (r?.ok) toast('✓ Đã đồng bộ dữ liệu với GitHub');
+  } catch (e) {
+    toast('⚠ ' + e.message, 4500);
+  }
+}
+
+els.btnSyncNav.addEventListener('click', triggerManualSync);
+els.btnSyncNow.addEventListener('click', triggerManualSync);
+
+els.btnSyncTest.addEventListener('click', async () => {
+  const cfg = saveSyncInputs();
+  els.btnSyncTest.disabled = true;
+  els.syncDialogStatus.textContent = 'Đang kiểm tra kết nối tới GitHub…';
+  try {
+    const info = await testGitHubConnection(cfg);
+    const privacy = info.isPrivate ? 'Private (riêng tư ✓)' : '⚠ CẢNH BÁO: Kho đang ở chế độ Public!';
+    els.syncDialogStatus.textContent = `✓ Kết nối thành công: ${info.fullName} — ${privacy}`;
+    toast(`✓ Kết nối thành công kho ${info.fullName}`);
+  } catch (e) {
+    els.syncDialogStatus.textContent = '⚠ ' + e.message;
+    toast('⚠ ' + e.message, 4500);
+  } finally {
+    els.btnSyncTest.disabled = false;
+  }
+});
+
+els.btnSyncDialogNow.addEventListener('click', async () => {
+  saveSyncInputs();
+  els.btnSyncDialogNow.disabled = true;
+  try {
+    await triggerManualSync();
+  } finally {
+    els.btnSyncDialogNow.disabled = false;
+  }
 });
 
 // ---------- Sao lưu & Khôi phục ----------
@@ -263,7 +402,10 @@ const progressKey = (id) => 'er.progress.' + id;
 function getProgress(id) {
   try { return JSON.parse(localStorage.getItem(progressKey(id))) || { ch: 0, pos: 0 }; } catch { return { ch: 0, pos: 0 }; }
 }
-function setProgress(id, p) { localStorage.setItem(progressKey(id), JSON.stringify(p)); }
+function setProgress(id, p) {
+  localStorage.setItem(progressKey(id), JSON.stringify({ ch: p.ch || 0, pos: p.pos || 0, updated: p.updated || Date.now() }));
+  scheduleSync(6000, refreshAfterSync);
+}
 
 // ---------- Từ điển ----------
 async function initDict() {
@@ -281,11 +423,32 @@ async function initDict() {
 }
 
 // ---------- Thư viện ----------
+async function ensureLocalEpub(meta) {
+  let file = await db.get('files', meta.id);
+  if (file?.blob) return file;
+  toast(`☁️ Đang tải sách “${meta.title}” về máy…`, 15000);
+  const blob = await downloadBookFromCloud(meta);
+  try {
+    const epub = await EpubBook.open(blob);
+    const cover = await epub.coverBlob();
+    if (cover) {
+      meta.cover = cover;
+      await db.put('books', meta);
+    }
+  } catch (e) {
+    console.warn('Không trích được ảnh bìa:', e);
+  }
+  return { id: meta.id, blob };
+}
+
 async function renderLibrary() {
-  const books = (await db.all('books')).sort((a, b) => (b.lastOpened || b.added) - (a.lastOpened || a.added));
+  const [booksRaw, allFiles] = await Promise.all([db.all('books'), db.all('files')]);
+  const books = booksRaw.sort((a, b) => (b.lastOpened || b.added) - (a.lastOpened || a.added));
+  const localFileIds = new Set(allFiles.map((f) => f.id));
   els.library.replaceChildren();
   els.libraryEmpty.hidden = books.length > 0;
   for (const b of books) {
+    const isCloudOnly = b.type === 'epub' && !localFileIds.has(b.id);
     const p = getProgress(b.id);
     const pct = b.chapterCount ? Math.min(100, Math.round(((p.ch + (p.pos || 0)) / b.chapterCount) * 100)) : 0;
     const card = document.createElement('div');
@@ -301,11 +464,38 @@ async function renderLibrary() {
     } else {
       cover.textContent = b.title;
     }
+    if (isCloudOnly) {
+      const badge = document.createElement('span');
+      badge.className = 'cloud-badge';
+      badge.textContent = '☁️ Trên mây';
+      card.append(badge);
+    }
     const info = document.createElement('div');
     info.className = 'info';
     info.innerHTML = `<div class="title"></div><div class="author"></div><div class="progress"><div style="width:${pct}%"></div></div>`;
     info.querySelector('.title').textContent = b.title;
     info.querySelector('.author').textContent = (b.author ? b.author + ' · ' : '') + pct + '%';
+    if (isCloudOnly) {
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'btn small btn-dl-offline';
+      dlBtn.textContent = '⬇ Tải đọc offline';
+      dlBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        dlBtn.disabled = true;
+        dlBtn.textContent = 'Đang tải…';
+        try {
+          await ensureLocalEpub(b);
+          toast(`✓ Đã tải “${b.title}” để đọc offline`);
+          renderLibrary();
+        } catch (err) {
+          toast('⚠ ' + err.message, 4500);
+          dlBtn.disabled = false;
+          dlBtn.textContent = '⬇ Tải đọc offline';
+        }
+      });
+      info.append(dlBtn);
+    }
     const del = document.createElement('button');
     del.className = 'del';
     del.title = 'Xoá sách';
@@ -316,6 +506,8 @@ async function renderLibrary() {
       await db.del('books', b.id);
       await db.del('files', b.id);
       localStorage.removeItem(progressKey(b.id));
+      recordDeletion('books', b.id);
+      scheduleSync(1500, refreshAfterSync);
       renderLibrary();
     });
     card.append(cover, info, del);
@@ -339,6 +531,7 @@ els.fileEpub.addEventListener('change', async () => {
     };
     await db.put('files', { id, blob: file });
     await db.put('books', meta);
+    scheduleSync(1500, refreshAfterSync);
     await openBook(id, epub);
   } catch (e) {
     console.error(e);
@@ -362,6 +555,7 @@ els.pasteDialog.addEventListener('close', async () => {
   const id = 'b' + Date.now();
   await db.put('files', { id, text });
   await db.put('books', { id, type: 'text', title, author: '', cover: null, chapterCount: splitText(text, title).length, added: Date.now() });
+  scheduleSync(1500, refreshAfterSync);
   openBook(id);
 });
 
@@ -553,7 +747,15 @@ async function openBook(id, preloadedEpub, jump = null) {
   await dictReady;
   const meta = await db.get('books', id);
   if (!meta) { toast('Sách này không còn trong thư viện'); return; }
-  const file = await db.get('files', id);
+  let file = await db.get('files', id);
+  if (!file && meta.type === 'epub' && isSyncConfigured()) {
+    try {
+      file = await ensureLocalEpub(meta);
+    } catch (e) {
+      toast('⚠ ' + e.message, 4500);
+      return;
+    }
+  }
   if (!file) { toast('Không tìm thấy nội dung sách'); return; }
   state.book = meta;
   state.epub = null;
@@ -651,7 +853,13 @@ els.btnGloss.addEventListener('click', () => {
 function updateOnlineStatus() {
   els.offlineBanner.hidden = navigator.onLine;
 }
-window.addEventListener('online', () => { updateOnlineStatus(); toast('Đã kết nối lại mạng'); });
+window.addEventListener('online', () => {
+  updateOnlineStatus();
+  toast('Đã kết nối lại mạng');
+  if (isSyncConfigured() && getSyncConfig().autoSync) {
+    syncNow({ silent: true, onDataUpdated: refreshAfterSync });
+  }
+});
 window.addEventListener('offline', () => { updateOnlineStatus(); toast('Đang ngoại tuyến – sách & từ điển vẫn dùng bình thường', 3500); });
 updateOnlineStatus();
 
@@ -696,5 +904,8 @@ applyGloss();
 Promise.all([loadWords(), loadHighlightsAndNotes()]).then(() => {
   renderStats();
   renderLibrary();
+  if (isSyncConfigured() && getSyncConfig().autoSync && navigator.onLine) {
+    syncNow({ silent: true, onDataUpdated: refreshAfterSync });
+  }
 });
 initDict();

@@ -25,7 +25,7 @@ export function loadSettings() {
 }
 
 export function saveSettings(patch) {
-  const next = { ...loadSettings(), ...patch };
+  const next = { ...loadSettings(), ...patch, updated: patch.updated || Date.now() };
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   applySettings(next);
   return next;

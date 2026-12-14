@@ -87,6 +87,7 @@ export async function updateHighlight(id, patch) {
 export async function deleteHighlight(id) {
   highlights.delete(id);
   await db.del('highlights', id);
+  window.dispatchEvent(new CustomEvent('er:deleted', { detail: { kind: 'highlights', id } }));
   emit('highlight', id);
 }
 
