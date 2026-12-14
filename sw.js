@@ -1,5 +1,5 @@
 // Service Worker cho English Reader – hỗ trợ chạy offline hoàn toàn (kể cả từ điển 10 MB).
-const CACHE_NAME = 'english-reader-v4';
+const CACHE_NAME = 'english-reader-v5';
 const ASSETS = [
   './',
   './index.html',
