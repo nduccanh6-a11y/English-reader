@@ -1,5 +1,5 @@
 // Service Worker cho English Reader – hỗ trợ chạy offline hoàn toàn (kể cả từ điển 10 MB).
-const CACHE_NAME = 'english-reader-v5';
+const CACHE_NAME = 'english-reader-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -26,6 +26,7 @@ const ASSETS = [
   './js/backup.js',
   './js/sync.js',
   './data/dict.tsv',
+  './data/phrases.tsv',
 ];
 
 self.addEventListener('install', (event) => {
@@ -57,7 +58,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Từ điển, thư viện & biểu tượng: ưu tiên Cache-first (tải tức thì, không tốn băng thông)
-  if (url.pathname.endsWith('/data/dict.tsv') || url.pathname.includes('/lib/') || url.pathname.includes('/icons/')) {
+  if (url.pathname.endsWith('/data/dict.tsv') || url.pathname.endsWith('/data/phrases.tsv') || url.pathname.includes('/lib/') || url.pathname.includes('/icons/')) {
     event.respondWith(
       caches.match(req).then((cached) => cached || fetch(req).then((res) => {
         if (res.ok) {
