@@ -327,6 +327,7 @@ html[data-theme="dark"] .badge.due { background: #4c2322; color: #f59b98; }
 .w { cursor: pointer; border-radius: 3px; -webkit-tap-highlight-color: transparent; }
 .w:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .w.active { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.w.active-phrase { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 55%, transparent); }
 .w.saved { background: var(--saved); box-shadow: inset 0 -2px 0 var(--saved-line); }
 .w.hl-yellow, .hl-gap.hl-yellow { background: var(--hl-yellow); border-radius: 0; }
 .w.hl-blue,   .hl-gap.hl-blue   { background: var(--hl-blue);   border-radius: 0; }
@@ -399,6 +400,8 @@ html[data-theme="dark"] .badge.due { background: #4c2322; color: #f59b98; }
   box-shadow: var(--shadow); padding: 12px 14px; font-size: .95rem; line-height: 1.45;
 }
 .pp-sec + .pp-sec { border-top: 1px dashed var(--border); margin-top: 10px; padding-top: 10px; }
+.pp-sec.pp-phrase { background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; border-top: 0; }
+.pp-sec.pp-phrase + .pp-sec { border-top: 0; }
 .pp-label { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .pp-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .pp-word { font-size: 1.25rem; font-weight: 700; color: var(--accent); font-family: var(--reader-font); }
