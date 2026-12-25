@@ -1,7 +1,7 @@
 // Phần đọc sách: hiển thị chương, tách từ, popup tra từ, dịch câu, tô màu từ đã lưu,
 // highlight 4 màu + ghi chú/#tag và nút AI giải thích đoạn khó.
 import { explainPassage } from './ai.js';
-import { getEntry, has, lookupKeys, lookupPhrase, shortMeaning } from './dict.js';
+import { findPhrasesAt, getEntry, has, lookupKeys, lookupPhrase, shortMeaning } from './dict.js';
 import {
   HL_COLORS, highlights, getHighlightsForChapter,
   createHighlight, updateHighlight, deleteHighlight, formatTags, onNotesChange,
@@ -10,7 +10,7 @@ import { normalize } from './lemma.js';
 import { translate } from './translate.js';
 import { saved, statusOf, learningRecord, saveWord, setStatus, removeWord, onWordsChange } from './words.js';
 
-const WORD_RE = /[A-Za-z\u00C0-\u024F]+(?:['’][A-Za-z\u00C0-\u024F]+)*/g;
+const WORD_RE = /[A-Za-z\u00C0-\u024F]+(?:['’][A-Za-z\u00C0-\u024F]+)*(?:-[A-Za-z\u00C0-\u024F]+(?:['’][A-Za-z\u00C0-\u024F]+)*)*/g;
 const BLOCK_SEL = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,dd,dt,td,th,figcaption,pre,div,article';
 const ALLOWED = new Set(['p', 'div', 'section', 'article', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li',
   'em', 'i', 'strong', 'b', 'u', 's', 'sup', 'sub', 'small', 'cite', 'q', 'pre', 'code', 'table', 'thead', 'tbody', 'tfoot',
@@ -90,6 +90,14 @@ function textChapterDom(ch) {
 }
 
 // ---------- Tách từ ----------
+function makeWordSpan(word, keys) {
+  const span = document.createElement('span');
+  span.className = 'w';
+  span.textContent = word;
+  span.dataset.k = keys.length ? keys.join('|') : normalize(word);
+  return span;
+}
+
 function tokenize(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
@@ -101,20 +109,26 @@ function tokenize(root) {
     let last = 0;
     for (const m of text.matchAll(WORD_RE)) {
       if (m.index > last) frag.append(text.slice(last, m.index));
-      const span = document.createElement('span');
-      span.className = 'w';
-      span.textContent = m[0];
-      const keys = lookupKeys(m[0]);
-      span.dataset.k = keys.length ? keys.join(' ') : normalize(m[0]);
-      frag.append(span);
-      last = m.index + m[0].length;
+      const raw = m[0];
+      const keys = lookupKeys(raw);
+      if (raw.includes('-') && !keys.length) {
+        // Từ ghép gạch nối không có trong từ điển → tách từng mảnh để vẫn bấm tra từng phần được
+        const parts = raw.split('-');
+        parts.forEach((p, idx) => {
+          if (idx > 0) frag.append('-');
+          frag.append(makeWordSpan(p, lookupKeys(p)));
+        });
+      } else {
+        frag.append(makeWordSpan(raw, keys));
+      }
+      last = m.index + raw.length;
     }
     if (last < text.length) frag.append(text.slice(last));
     node.replaceWith(frag);
   }
 }
 
-const tokenKeys = (el) => (el.dataset.k || '').split(' ').filter(Boolean);
+const tokenKeys = (el) => (el.dataset.k || '').split('|').filter(Boolean);
 function tokenText(el) {
   const r = el.querySelector('ruby');
   return r ? r.firstChild.nodeValue : el.textContent;
@@ -185,6 +199,27 @@ function sentenceAround(span, root) {
     else { end = b; break; }
   }
   return text.slice(start, end).replace(/\s+/g, ' ').trim();
+}
+
+const CLAUSE_BREAK_RE = /[.,;:!?()\[\]"“”«»—–\n]/;
+
+/** Gom các từ lân cận trong cùng mệnh đề quanh `span` (tối đa 5 từ mỗi phía) để tự nhận diện cụm từ. */
+function clauseAround(span, root) {
+  const block = span.closest(BLOCK_SEL) || root;
+  const all = Array.from(block.querySelectorAll('.w'));
+  const pos = all.indexOf(span);
+  if (pos < 0) return { spans: [span], index: 0 };
+  const range = document.createRange();
+  const sameClause = (a, b) => {
+    range.setStartAfter(a);
+    range.setEndBefore(b);
+    return !CLAUSE_BREAK_RE.test(range.toString());
+  };
+  let start = pos;
+  while (start > Math.max(0, pos - 5) && sameClause(all[start - 1], all[start])) start--;
+  let end = pos;
+  while (end < Math.min(all.length - 1, pos + 5) && sameClause(all[end], all[end + 1])) end++;
+  return { spans: all.slice(start, end + 1), index: pos - start };
 }
 
 // ---------- Phát âm ----------
@@ -386,8 +421,13 @@ export class Reader {
   }
 
   _refreshKey(key) {
-    const sel = key === '*' ? '.w' : `.w[data-k~="${CSS.escape(key)}"]`;
-    for (const el of this.el.querySelectorAll(sel)) refreshToken(el);
+    if (key === '*') {
+      for (const el of this.el.querySelectorAll('.w')) refreshToken(el);
+    } else {
+      for (const el of this.el.querySelectorAll('.w')) {
+        if (tokenKeys(el).includes(key)) refreshToken(el);
+      }
+    }
     if (this.ctx) this._renderPopup();
   }
 
@@ -396,7 +436,7 @@ export class Reader {
     const span = e.target.closest('.w');
     if (!span) return;
     const sel = getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim().includes(' ')) return;
+    if (sel && !sel.isCollapsed && sel.toString().trim() !== tokenText(span)) return;
     e.stopPropagation();
     this.openWord(span);
   }
@@ -412,8 +452,10 @@ export class Reader {
     if (!/\s/.test(text)) {
       const node = range.startContainer;
       const span = (node.nodeType === 1 ? node : node.parentElement).closest('.w');
-      if (span && this.ctx?.span !== span) this.openWord(span);
-      return;
+      if (span && (!text.includes('-') || tokenText(span) === text)) {
+        if (this.ctx?.span !== span) this.openWord(span);
+        return;
+      }
     }
     const anchorEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     const block = anchorEl?.closest(BLOCK_SEL);
@@ -428,14 +470,24 @@ export class Reader {
     const word = tokenText(span);
     const keys = tokenKeys(span).filter((k) => has(k));
     const hlId = span.dataset.hl || null;
+    // Tự động phát hiện cụm động từ / cụm từ chứa từ vừa bấm trong cùng mệnh đề
+    const clause = clauseAround(span, this.el);
+    const detected = findPhrasesAt(clause.spans.map(tokenText), clause.index);
+    if (detected.length) {
+      for (const idx of detected[0].indices) {
+        const s = clause.spans[idx];
+        if (s && s !== span) s.classList.add('active-phrase');
+      }
+    }
     this.ctx = {
       type: 'word', span, word, keys, hlId,
+      phrases: detected.map((d) => d.key),
       fallbackKey: normalize(word),
       sentence: sentenceAround(span, this.el),
       expanded: false, wordTrans: null, sentTrans: null,
     };
     this._renderPopup();
-    if (!keys.length) this._translateWord();
+    if (!keys.length && !detected.length) this._translateWord();
   }
 
   openPhrase(text, range, context = '') {
@@ -475,7 +527,7 @@ export class Reader {
   }
 
   _clearActive() {
-    this.el.querySelectorAll('.w.active').forEach((el) => el.classList.remove('active'));
+    this.el.querySelectorAll('.w.active, .w.active-phrase').forEach((el) => el.classList.remove('active', 'active-phrase'));
   }
 
   async _translateWord() {
@@ -532,7 +584,7 @@ export class Reader {
     return `<button class="btn small primary" data-act="save" data-key="${k}">☆ Lưu</button>`;
   }
 
-  _entryHtml(key, label) {
+  _entryHtml(key, label, extraClass = '') {
     const e = getEntry(key);
     const maxG = this.ctx.expanded ? 9 : 3;
     const maxM = this.ctx.expanded ? 9 : 3;
@@ -544,7 +596,7 @@ export class Reader {
       body += `<div class="pp-pos">${esc(g.pos)}</div>`;
       if (g.means.length) body += `<ol class="pp-means">${g.means.slice(0, maxM).map((m) => `<li>${esc(m)}</li>`).join('')}</ol>`;
     });
-    return `<div class="pp-sec">
+    return `<div class="pp-sec${extraClass ? ' ' + extraClass : ''}">
       ${label ? `<div class="pp-label">${esc(label)}</div>` : ''}
       <div class="pp-head">
         <span class="pp-word">${esc(e.word)}</span>
@@ -622,6 +674,11 @@ export class Reader {
           <span>${col.dot} <strong>${esc(col.label)}</strong>${hl.note ? ': ' + esc(hl.note.slice(0, 40)) : ''}</span>
           <button class="btn small" data-act="open-hl" data-hl="${esc(hl.id)}">✎ Ghi chú</button>
         </div>`;
+      }
+      if (c.phrases?.length) {
+        c.phrases.forEach((pk, i) => {
+          html += this._entryHtml(pk, i === 0 ? '📌 Cụm từ trong câu' : 'Cụm từ liên quan', 'pp-phrase');
+        });
       }
       if (c.keys.length) {
         c.keys.slice(0, 2).forEach((k, i) => {
